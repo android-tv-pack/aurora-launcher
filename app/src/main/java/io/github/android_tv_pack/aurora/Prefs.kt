@@ -12,6 +12,14 @@ class Prefs(private val c: Context) {
     var hidden: Set<String>
         get() = p.getString("hidden", "")!!.split("\n").filter { it.isNotEmpty() }.toSet()
         set(v) = p.edit().putString("hidden", v.joinToString("\n")).apply()
+    /** the home style: Index (apps by name) or Glance (the view) */
+    var index: Boolean get() = p.getBoolean("index", false); set(v) = p.edit().putBoolean("index", v).apply()
+    /** 0 = light by day and dark at night, 1 = light, 2 = dark */
+    var paper: Int get() = p.getInt("paper", 0); set(v) = p.edit().putInt("paper", v).apply()
+    /** the user's own groups in Index: app to group; "-" = not in Index */
+    var groups: Map<String, String>
+        get() = p.getString("groups", "")!!.split("\n").mapNotNull { l -> l.split("\t").takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+        set(v) = p.edit().putString("groups", v.entries.joinToString("\n") { "${it.key}\t${it.value}" }).apply()
     var middleClock: Boolean get() = p.getBoolean("middleClock", false); set(v) = p.edit().putBoolean("middleClock", v).apply()
     /** app icons in one colour, drawn from the app's own icon */
     var mono: Boolean get() = p.getBoolean("mono", false); set(v) = p.edit().putBoolean("mono", v).apply()

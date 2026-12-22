@@ -26,6 +26,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import io.github.android_tv_pack.aurora.core.Air
+import io.github.android_tv_pack.aurora.core.Index
 import io.github.android_tv_pack.aurora.core.Row
 import io.github.android_tv_pack.aurora.core.Sky
 import java.util.Calendar
@@ -61,7 +62,7 @@ class MainActivity : Activity() {
         scale = maxOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels) / 1280f; font = resources.getFont(R.font.onest)
         prefs = Prefs(this); apps = Apps(this); playing = Playing(this) { song() }; weather = Weather(prefs) { tick() }
         root = FrameLayout(this); scene = SceneView(this); air = WeatherView(this)
-        root.addView(scene, -1, -1); root.addView(air, -1, -1); buildHome(); buildPage(); setContentView(root); window.setBackgroundDrawable(null)
+        root.addView(scene, -1, -1); root.addView(air, -1, -1); buildHome(); buildIndex(); buildPage(); style(); setContentView(root); window.setBackgroundDrawable(null)
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         registerReceiver(packages, IntentFilter().apply { addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED); addAction(Intent.ACTION_PACKAGE_CHANGED); addDataScheme("package") })
         test(intent); apps.load { fillRow(0); fillPage() }
@@ -74,7 +75,7 @@ class MainActivity : Activity() {
     override fun onResume() { super.onResume(); panel?.again() }
     override fun onStart() {
         super.onStart(); registerReceiver(ticks, IntentFilter().apply { addAction(Intent.ACTION_TIME_TICK); addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED) })
-        playing.start(); song(); weather.refresh(); tick(); air.running = !pageOpen; scene.alive = prefs.moving
+        playing.start(); song(); weather.refresh(); tick(); style()
     }
     override fun onStop() { super.onStop(); unregisterReceiver(ticks); playing.stop(); air.running = false; scene.alive = false; main.removeCallbacks(progress) }
     override fun onDestroy() { super.onDestroy(); unregisterReceiver(packages); main.removeCallbacksAndMessages(null) }
@@ -88,11 +89,13 @@ class MainActivity : Activity() {
     private fun tick() {
         val c = Calendar.getInstance(); val p = prefs.place; val now = weather.now; val a = testAir ?: now?.air
         val m = if (testMinute >= 0) testMinute else c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
-        val t = DateFormat.format(if (DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm", c).toString(); clock.text = t; pageClock.text = t
-        date.text = DateFormat.format(DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM"), c).toString() + (if (now != null) "    " + weather.words(now) else "")
+        val t = DateFormat.format(if (DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm", c).toString(); clock.text = t; pageClock.text = t; indexClock.text = t
+        val d = DateFormat.format(DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM"), c).toString(); val aw = if (now != null) weather.words(now) else ""
+        date.text = if (aw.isEmpty()) d else "$d    $aw"; indexDate.text = d; indexAir.text = aw
         val snow = when (prefs.winter) { 1 -> true; 2 -> false; else -> a == Air.SNOW || now?.snowLies == true || Sky.winter(p.lat, c.get(Calendar.MONTH) + 1) }
         val w = if (prefs.weather || testAir != null) a else null
-        scene.show(Sky.mix(Sky.day(p.lat, p.lon, c.get(Calendar.DAY_OF_YEAR), TimeZone.getDefault().getOffset(c.timeInMillis) / 60000), m), snow, w); air.show(w)
+        val sun = Sky.day(p.lat, p.lon, c.get(Calendar.DAY_OF_YEAR), TimeZone.getDefault().getOffset(c.timeInMillis) / 60000)
+        scene.show(Sky.mix(sun, m), snow, w); air.show(w); paper(when (prefs.paper) { 1 -> true; 2 -> false; else -> Sky.light(sun, m) })
     }
 
     // ---- Glance
@@ -123,7 +126,8 @@ class MainActivity : Activity() {
         val n = (row.childCount + 1) / 2; val w = minOf(168, 1176 / n); val out = -(w - 118) / 2
         for (k in 0 until row.childCount step 2) row.getChildAt(k).layoutParams.width = u(w)
         row.layoutParams = at(52 + out + 10, 28, 1176 - 2 * out - 20, 172, Gravity.BOTTOM or Gravity.START)
-        if (had || currentFocus == null || focus >= 0 && !pageOpen && panel == null) row.getChildAt(i.coerceIn(0, row.childCount - 1))?.requestFocus()
+        fillIndex()
+        if (!prefs.index && (had || currentFocus == null || focus >= 0 && !pageOpen && panel == null)) row.getChildAt(i.coerceIn(0, row.childCount - 1))?.requestFocus()
     }
     private fun add(v: View) { if (row.childCount > 0) row.addView(Space(this), LinearLayout.LayoutParams(0, 1, 1f)); row.addView(v, LinearLayout.LayoutParams(u(136), -1)) }
 
@@ -157,6 +161,90 @@ class MainActivity : Activity() {
     private fun endMove() { moving = null; hint.visibility = View.GONE }
     private fun say(t: String) { hint.text = t; hint.visibility = View.VISIBLE; main.removeCallbacks(quiet); main.postDelayed(quiet, 4000) }
     private val quiet = Runnable { if (moving == null) hint.visibility = View.GONE }
+
+    // ---- the two home styles
+
+    private val front: View get() = if (prefs.index) index else home
+    /** shows the chosen style; the view of the lake and the weather rest while nobody sees them */
+    private fun style() {
+        val i = prefs.index; val on = !pageOpen
+        home.visibility = if (!i && on) View.VISIBLE else View.GONE; index.visibility = if (i && on) View.VISIBLE else View.GONE; if (on) front.alpha = 1f
+        scene.visibility = if (i && on) View.INVISIBLE else View.VISIBLE; scene.alive = prefs.moving && !i; air.visibility = if (i) View.INVISIBLE else View.VISIBLE; air.running = on && !i
+    }
+    private fun homeFocus(tag: Any?) { if (prefs.index) (lines.flatten().let { l -> l.firstOrNull { it.tag == tag } ?: l.firstOrNull() })?.requestFocus() else (tag?.let { row.findViewWithTag<View>(it) } ?: row.getChildAt(0))?.requestFocus() }
+
+    // ---- Index
+
+    private lateinit var index: FrameLayout; private lateinit var columnsBox: FrameLayout; private lateinit var indexClock: TextView; private lateinit var indexDate: TextView; private lateinit var indexAir: TextView
+    private var lines: List<List<Line>> = emptyList()
+    private var day = false; private var ink = 0xFFEEF3F7.toInt(); private var ground = 0xFF0F161D.toInt(); private var soft = 0xFF9FADB9.toInt(); private var rule = 0xFF2A3641.toInt()
+
+    private fun buildIndex() {
+        index = FrameLayout(this).apply { visibility = View.GONE }; indexClock = text(58, 600).apply { letterSpacing = -.03f; ellipsize = null }; indexDate = text(24, 400); indexAir = text(24, 400)
+        val top = LinearLayout(this).apply { isBaselineAligned = true; addView(indexClock, -2, -2); addView(indexDate, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = u(22) }); addView(indexAir, -2, -2) }
+        columnsBox = FrameLayout(this); index.addView(top, at(54, 42, 1174, -2)); index.addView(columnsBox, at(52, 142, 1176, 578)); root.addView(index, -1, -1); ink()
+    }
+    private fun paper(light: Boolean) {
+        if (light == day) return
+        day = light; ink = if (light) 0xFF13202C.toInt() else 0xFFEEF3F7.toInt(); ground = if (light) 0xFFE6EBEF.toInt() else 0xFF0F161D.toInt(); soft = if (light) 0xFF4D5C69.toInt() else 0xFF9FADB9.toInt(); rule = if (light) 0xFFC3CDD5.toInt() else 0xFF2A3641.toInt()
+        ink(); fillIndex()
+    }
+    private fun ink() { index.setBackgroundColor(ground); indexClock.setTextColor(ink); indexDate.setTextColor(ink); indexAir.setTextColor(soft) }
+
+    private fun groupOf(a: App): Index.Group? = prefs.groups[a.id].let { g -> if (g == "-") null else Index.forApps.firstOrNull { it.name == g } ?: Index.groupOf(a.id, a.name, a.category, a.system) }
+    private var noRoom = 0
+
+    private fun fillIndex() {
+        if (apps.all.isEmpty()) return
+        val had = (currentFocus as? Line)?.tag; val by = shown().groupBy { groupOf(it) }; val all = apps.all.associateBy { it.id }; val ins = apps.inputs.take(6).associateBy { "input:" + it.id }
+        val plan = Index.plan(Index.forApps.map { g -> g to Index.sorted(by[g].orEmpty().map { it.id }) } + listOf(Index.Group.INPUTS to ins.keys.toList(), Index.Group.TV to listOf("all", "settings")), prefs.groups.keys)
+        noRoom = plan.left; columnsBox.removeAllViews(); val out = ArrayList<List<Line>>()
+        plan.columns.forEachIndexed { n, c ->
+            val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; val l = ArrayList<Line>()
+            c.forEachIndexed { k, part ->
+                col.addView(text(20, 500, soft).apply { text = if (part.first) part.group.words else ""; contentDescription = part.group.words }, LinearLayout.LayoutParams(-1, u(26)).apply { marginStart = u(16); if (k > 0) topMargin = u(Index.GAP) })
+                col.addView(View(this).apply { setBackgroundColor(rule) }, LinearLayout.LayoutParams(-1, maxOf(1, u(1))).apply { topMargin = u(10); bottomMargin = u(8) })
+                for (id in part.ids) {
+                    val a = all[id]; val i = ins[id]
+                    val v = when { a != null -> Line(a.name, plan.row) { apps.open(a) }.apply { show(a); setOnLongClickListener { swallow = true; menu(a, false); true } }
+                        i != null -> Line(i.name, plan.row) { apps.open(i) }.apply { sign(R.drawable.ic_input) }
+                        id == "all" -> Line("All apps", plan.row) { openPage() }.apply { sign(R.drawable.ic_all) }
+                        else -> Line("Settings", plan.row) { settings() }.apply { sign(R.drawable.ic_set) } }
+                    v.tag = id; col.addView(v, LinearLayout.LayoutParams(-1, u(plan.row))); l.add(v)
+                }
+            }
+            columnsBox.addView(col, at(n * 301, 0, 273, -2)); out.add(l)
+        }
+        lines = out
+        if (prefs.index && !pageOpen && panel == null && (had != null || currentFocus == null || currentFocus?.isShown != true)) homeFocus(had)
+    }
+
+    private inner class Line(name: String, h: Int, open: () -> Unit) : LinearLayout(this@MainActivity) {
+        private val image = ImageView(context); private val label = text(if (h > 65) 27 else 24, 500, ink); private var tint = true
+        init {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(u(12), 0, u(12), 0); isFocusable = true; isClickable = true; defaultFocusHighlightEnabled = false; contentDescription = name
+            addView(image, LayoutParams(u(42), u(34)).apply { marginEnd = u(14) }); label.text = name; addView(label, LayoutParams(0, -2, 1f))
+            // a long name gets smaller letters before it is cut
+            var s = if (h > 65) 27f else 24f; while (s > 19 && label.paint.measureText(name) > u(190)) { s -= 1; label.setTextSize(0, s * scale) }
+            setOnClickListener { open() }
+        }
+        fun sign(r: Int) { image.setImageResource(r); image.setColorFilter(if (isFocused) ground else ink) }
+        fun show(a: App) {
+            fun disc(f: ColorFilter?) = apps.picture(a, u(34), u(34), true) { tint = false; image.colorFilter = f; image.setImageBitmap(it) }
+            if (!prefs.mono) disc(null) else apps.sign(a, u(42), u(32), 1f) { if (it != null) { image.setImageBitmap(it); image.setColorFilter(if (isFocused) ground else ink) } else disc(grey) }
+        }
+        override fun onFocusChanged(on: Boolean, d: Int, r: Rect?) { super.onFocusChanged(on, d, r); background = if (on) box(ink, 12) else null; label.setTextColor(if (on) ground else ink); if (tint) image.setColorFilter(if (on) ground else ink) }
+    }
+
+    /** arrows stay in the column up and down, and go to the line at the same height left and right */
+    private fun indexKey(k: Int): Boolean {
+        val v = currentFocus as? Line ?: return false; val c = lines.indexOfFirst { v in it }; if (c < 0) return false; val i = lines[c].indexOf(v)
+        val to = when (k) {
+            KeyEvent.KEYCODE_DPAD_UP -> lines[c].getOrNull(i - 1); KeyEvent.KEYCODE_DPAD_DOWN -> lines[c].getOrNull(i + 1)
+            KeyEvent.KEYCODE_DPAD_LEFT -> lines.getOrNull(c - 1)?.minByOrNull { kotlin.math.abs(it.top - v.top) }; KeyEvent.KEYCODE_DPAD_RIGHT -> lines.getOrNull(c + 1)?.minByOrNull { kotlin.math.abs(it.top - v.top) }
+            else -> return false }
+        to?.requestFocus(); return true
+    }
 
     // ---- All apps
 
@@ -224,13 +312,13 @@ class MainActivity : Activity() {
 
     private fun openPage() {
         if (pageOpen) return
-        pageOpen = true; air.running = false; scene.blurred = true; home.animate().alpha(0f).setDuration(160).withEndAction { if (pageOpen) home.visibility = View.GONE }.start()
+        pageOpen = true; air.running = false; scene.blurred = true; scene.visibility = View.VISIBLE; val f = front; f.animate().alpha(0f).setDuration(160).withEndAction { if (pageOpen) f.visibility = View.GONE }.start()
         page.visibility = View.VISIBLE; page.animate().alpha(1f).setDuration(180).withEndAction(null).start(); scroll.scrollTo(0, 0); (tile(null) ?: gear).requestFocus(); song()
     }
     private fun closePage() {
         if (!pageOpen) return
-        pageOpen = false; scene.blurred = false; air.running = true; home.visibility = View.VISIBLE; home.animate().alpha(1f).setDuration(180).withEndAction(null).start()
-        (row.findViewWithTag<View>("all") ?: row.getChildAt(0))?.requestFocus(); page.animate().alpha(0f).setDuration(140).withEndAction { if (!pageOpen) page.visibility = View.GONE }.start(); main.removeCallbacks(progress)
+        pageOpen = false; scene.blurred = false; air.running = !prefs.index; val f = front; f.visibility = View.VISIBLE; f.animate().alpha(1f).setDuration(180).withEndAction { if (!pageOpen) style() }.start()
+        homeFocus("all"); page.animate().alpha(0f).setDuration(140).withEndAction { if (!pageOpen) page.visibility = View.GONE }.start(); main.removeCallbacks(progress)
     }
     private fun closeAll() { while (panel != null) closePanel(); endMove(); closePage() }
 
@@ -258,7 +346,7 @@ class MainActivity : Activity() {
 
     private class Item(val name: String, val value: String? = null, val act: (() -> Unit)?)
     private inner class Panel(val title: String, val back: View?, val items: () -> List<Item>) {
-        val shade = View(this@MainActivity).apply { setBackgroundColor(0x73040A14) }
+        val shade = View(this@MainActivity).apply { if (panels.isEmpty()) setBackgroundColor(0x73040A14) }
         val view = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF101B2A.toInt()); setPadding(u(28), u(40), u(28), u(20)); isClickable = true }
         val list = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
         fun fill(i: Int) {
@@ -284,13 +372,17 @@ class MainActivity : Activity() {
     }
     private fun closePanel() {
         val p = panel ?: return; panels.removeAt(panels.size - 1); panel?.view?.visibility = View.VISIBLE
-        if (p.back?.isAttachedToWindow == true) p.back.requestFocus() else panel?.fill(0) ?: if (pageOpen) (tile(p.back?.tag) ?: tile(null))?.requestFocus() else row.getChildAt(0)?.requestFocus()
+        if (p.back?.isAttachedToWindow == true && p.back.isShown) p.back.requestFocus() else panel?.fill(0) ?: if (pageOpen) (tile(p.back?.tag) ?: tile(null))?.requestFocus() else homeFocus(p.back?.tag)
         root.removeView(p.view); root.removeView(p.shade); panel?.again()
     }
 
     private fun menu(a: App, inRow: Boolean) = openPanel(a.name) { buildList {
         val r = rowIds(); add(Item("Open") { closePanel(); apps.open(a) })
-        if (a.id in r) {
+        if (prefs.index) {
+            val g = groupOf(a); fun put(v: String) { prefs.groups += a.id to v; fillIndex() }
+            add(Item(if (g == null) "Add to Index" else "Group", g?.words) { openPanel("Group for ${a.name}") { Index.forApps.map { n -> Item(n.words, if (n == g) "Now here" else null) { put(n.name); closePanel(); closePanel() } } } })
+            if (g != null) add(Item("Remove from Index", "It stays in All apps") { put("-"); closePanel() })
+        } else if (a.id in r) {
             if (inRow && r.size > 1) add(Item("Move") { closePanel(); prefs.row = rowIds(); moving = a.id; hint.text = "Left and Right move it. Press OK when it is in place."; hint.visibility = View.VISIBLE; main.removeCallbacks(quiet) })
             add(Item("Remove from the home row") { val i = r.indexOf(a.id); prefs.row = r - a.id; closePanel(); fillRow(if (inRow) i * 2 else -1) })
         } else if (r.size < Row.MOST) add(Item("Add to the home row") { prefs.row = r + a.id; closePanel(); fillRow() })
@@ -302,15 +394,18 @@ class MainActivity : Activity() {
 
     private fun settings() = openPanel("Aurora settings") { buildList {
         fun set(f: () -> Unit) { f(); placeClock(); tick(); weather.refresh(); panel?.again() }
-        add(Item("Clock", if (prefs.middleClock) "In the centre" else "Large, at the left") { set { prefs.middleClock = !prefs.middleClock } })
+        add(Item("Home style", if (prefs.index) "Index: your apps by name" else "Glance: the lake, the clock and a row of apps") { prefs.index = !prefs.index; style(); fillRow(); panel?.again() })
+        if (prefs.index) add(Item("Index colours", when (prefs.paper) { 1 -> "Always light"; 2 -> "Always dark"; else -> "Light by day, dark at night" }) { set { prefs.paper = (prefs.paper + 1) % 3 } })
+        if (prefs.index && noRoom > 0) add(Item("Apps in Index", "$noRoom more did not fit: they are in All apps. Hold OK on an app to remove it and make room.", null))
+        if (!prefs.index) add(Item("Clock", if (prefs.middleClock) "In the centre" else "Large, at the left") { set { prefs.middleClock = !prefs.middleClock } })
         add(Item("App icons", if (prefs.mono) "Black and white" else "In colour") { prefs.mono = !prefs.mono; fillRow(); fillPage(); panel?.again() })
-        add(Item("Background", if (prefs.moving) "Moving: water, mist, stars" else "Still") { prefs.moving = !prefs.moving; scene.alive = prefs.moving; panel?.again() })
+        if (!prefs.index) add(Item("Background", if (prefs.moving) "Moving: water, mist, stars" else "Still") { prefs.moving = !prefs.moving; style(); panel?.again() })
         add(Item("Home button", if (HomeKey.allowed(this@MainActivity)) "Opens Aurora. Hold it for the TV's own home screen" else "Opens the TV's own home screen. To change it, allow \"Aurora: Home button\" under Accessibility") {
             if (!apps.start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) openPanel("Home button") { listOf(Item("This TV has no page for it", "It can be allowed from a computer, with adb: settings put secure enabled_accessibility_services $packageName/$packageName.HomeKey") { closePanel() }) } })
-        add(Item("Weather", if (prefs.weather) "On: beside the date and in the picture" else "Off") { set { prefs.weather = !prefs.weather } })
+        add(Item("Weather", if (prefs.weather) if (prefs.index) "On" else "On: beside the date and in the picture" else "Off") { set { prefs.weather = !prefs.weather } })
         if (prefs.weather) add(Item("Temperature", if (prefs.fahrenheit) "Fahrenheit" else "Celsius") { set { prefs.fahrenheit = !prefs.fahrenheit } })
         add(Item("City", prefs.place.let { if (it.own) it.name else "${it.name} (from the time zone)" }) { city() })
-        add(Item("Winter pictures", when (prefs.winter) { 1 -> "Always"; 2 -> "Never"; else -> "In winter, and when snow lies" }) { set { prefs.winter = (prefs.winter + 1) % 3 } })
+        if (!prefs.index) add(Item("Winter pictures", when (prefs.winter) { 1 -> "Always"; 2 -> "Never"; else -> "In winter, and when snow lies" }) { set { prefs.winter = (prefs.winter + 1) % 3 } })
         add(Item("Now playing", if (playing.allowed) "Allowed: cover and buttons show in All apps" else "Off: allow \"Aurora: now playing\" in the TV's settings") {
             if (!apps.start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) openPanel("Now playing") { listOf(Item("This TV has no page for it", "It can be allowed from a computer, with adb: cmd notification allow_listener $packageName/$packageName.PlayingListener") { closePanel() }) } })
         if (prefs.hidden.any { h -> apps.all.any { it.id == h } }) add(Item("Hidden apps", "${prefs.hidden.count { h -> apps.all.any { it.id == h } }}") { openPanel("Hidden apps: OK shows one again") { apps.all.filter { it.id in prefs.hidden }.map { a -> Item(a.name) { prefs.hidden -= a.id; fillPage(); if (apps.all.any { it.id in prefs.hidden }) panel?.again() else closePanel() } }.ifEmpty { listOf(Item("None") { closePanel() }) } } })
@@ -344,8 +439,9 @@ class MainActivity : Activity() {
         if (moving != null) { if (down) when { k == KeyEvent.KEYCODE_DPAD_LEFT -> moveBy(-1); k == KeyEvent.KEYCODE_DPAD_RIGHT -> moveBy(1); ok || k == KeyEvent.KEYCODE_BACK -> { swallow = ok; endMove() } }; return true }
         if (down && e.repeatCount == 0 && panel == null) {
             if (k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_INFO) { settings(); return true }
-            if (k == KeyEvent.KEYCODE_DPAD_DOWN && !pageOpen) { openPage(); return true }
+            if (k == KeyEvent.KEYCODE_DPAD_DOWN && !pageOpen && !prefs.index) { openPage(); return true }
         }
+        if (down && panel == null && !pageOpen && prefs.index && indexKey(k)) return true
         return super.dispatchKeyEvent(e)
     }
     @Deprecated("") override fun onBackPressed() { if (panel != null) closePanel() else if (pageOpen) closePage() else if (!HomeKey.allowed(this)) moveTaskToBack(true) }

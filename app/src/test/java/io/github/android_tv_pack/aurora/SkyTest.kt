@@ -35,6 +35,8 @@ class SkyTest {
             }
     }
 
+    @Test fun lightWhileTheSunIsUp() { val d = Sky.Day(505, 1053, true); assertFalse(Sky.light(d, 504)); assertTrue(Sky.light(d, 505)); assertFalse(Sky.light(d, 1053)); assertTrue(Sky.light(Sky.Day(150, 20, true), 10)); assertFalse(Sky.light(Sky.Day(null, null, false), 720)) }
+
     @Test fun winterWhereThereIsOne() { assertTrue(Sky.winter(41.7, 12)); assertFalse(Sky.winter(41.7, 3)); assertFalse(Sky.winter(25.2, 1)); assertTrue(Sky.winter(-45.0, 7)); assertFalse(Sky.winter(-45.0, 1)) }
 
     @Test fun weatherCodes() { assertEquals(Air.CLEAR, Air.of(0)); assertEquals(Air.MIST, Air.of(45)); assertEquals(Air.RAIN, Air.of(61)); assertEquals(Air.SNOW, Air.of(86)); assertEquals(Air.STORM, Air.of(95)) }

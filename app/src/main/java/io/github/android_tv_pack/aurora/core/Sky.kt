@@ -21,6 +21,8 @@ object Sky {
         return Day(m(noon - h), m(noon + h), true)
     }
 
+    fun light(d: Day, minute: Int) = if (d.up == null || d.down == null) d.high else (minute - d.up + 1440) % 1440 < (d.down - d.up + 1440) % 1440
+
     /** picture [from] with picture [to] laid over it, [part] of the way (0..1) */
     data class Mix(val from: String, val to: String, val part: Float)
 

@@ -17,7 +17,7 @@ import io.github.android_tv_pack.aurora.core.Sign
 import java.text.Collator
 import java.util.concurrent.Executors
 
-class App(val id: String, val name: String, val activity: ComponentName, val system: Boolean)
+class App(val id: String, val name: String, val activity: ComponentName, val system: Boolean, val category: Int)
 class Input(val id: String, val name: String)
 
 /** What can be opened here, and its pictures (made off the main thread, at the size they are shown). */
@@ -37,7 +37,7 @@ class Apps(private val c: Context) {
             val f = a.applicationInfo.flags
             // of the phone-style entries only those the user installed: a TV's own parts are not meant to be opened
             if (cat == Intent.CATEGORY_LAUNCHER && f and ApplicationInfo.FLAG_SYSTEM != 0) continue
-            seen[a.packageName] = App(a.packageName, a.applicationInfo.loadLabel(pm).toString().trim().ifEmpty { a.packageName }, ComponentName(a.packageName, a.name), f and ApplicationInfo.FLAG_SYSTEM != 0)
+            seen[a.packageName] = App(a.packageName, a.applicationInfo.loadLabel(pm).toString().trim().ifEmpty { a.packageName }, ComponentName(a.packageName, a.name), f and ApplicationInfo.FLAG_SYSTEM != 0, a.applicationInfo.category)
         }
         val order = Collator.getInstance(); val l = seen.values.sortedWith { a, b -> order.compare(a.name, b.name) }
         val i = try {
