@@ -40,6 +40,7 @@ class SkyTest {
     @Test fun weatherCodes() { assertEquals(Air.CLEAR, Air.of(0)); assertEquals(Air.MIST, Air.of(45)); assertEquals(Air.RAIN, Air.of(61)); assertEquals(Air.SNOW, Air.of(86)); assertEquals(Air.STORM, Air.of(95)) }
 
     @Test fun theRow() {
+        assertEquals(Row.MOST, Row.first((1..20).map { "a.b$it" }).size)
         assertEquals(listOf("com.google.android.youtube.tv", "org.videolan.vlc", "a.b"), Row.first(listOf("a.b", "com.android.vending", "org.videolan.vlc", "com.google.android.youtube.tv")))
         assertEquals(listOf("b", "a", "c"), Row.move(listOf("a", "b", "c"), "a", 1)); assertEquals(listOf("a", "b"), Row.move(listOf("a", "b"), "a", -1)); assertEquals(listOf("a"), Row.move(listOf("a"), "x", 1))
     }

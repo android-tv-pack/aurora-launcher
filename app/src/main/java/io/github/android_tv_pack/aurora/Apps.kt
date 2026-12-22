@@ -13,6 +13,7 @@ import android.media.tv.TvInputManager
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
+import io.github.android_tv_pack.aurora.core.Sign
 import java.text.Collator
 import java.util.concurrent.Executors
 
@@ -59,6 +60,38 @@ class Apps(private val c: Context) {
             val b = try { if (round) disc(a, w) else cut(banner(a, w, h), corner) } catch (_: Throwable) { null } ?: return@execute
             main.post { cache.put(k, b); to(b) }
         }
+    }
+
+    /** the app's sign in white on nothing, [box] of w x h large; to be put on any ground. Null when the icon has no clear sign. */
+    fun sign(a: App, w: Int, h: Int, box: Float, to: (Bitmap?) -> Unit) {
+        val k = "${a.id}|sign|$w|$h"; cache.get(k)?.let { to(it); return }
+        art.execute {
+            val b = try { sign(a)?.let { g ->
+                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { o ->
+                    // wide signs may be wider, tall and square ones keep the same height
+                    val q = minOf(h * box / g.height, minOf(h * box * 1.3f, w * .8f) / g.width); val x = g.width * q / 2; val y = g.height * q / 2
+                    Canvas(o).drawBitmap(g, null, RectF(w / 2f - x, h / 2f - y, w / 2f + x, h / 2f + y), Paint(Paint.FILTER_BITMAP_FLAG))
+                } } } catch (_: Throwable) { null }
+            main.post { if (b != null) cache.put(k, b); to(b) }
+        }
+    }
+
+    private fun sign(a: App): Bitmap? {
+        val s = 216; val d = icon(a); val e = s / 4
+        fun draw(l: Drawable, out: Int, g: Canvas) { l.setBounds(-out, -out, s + out, s + out); l.draw(g) }
+        val m = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888); val g = Canvas(m)
+        val own = if (android.os.Build.VERSION.SDK_INT >= 33) (d as? AdaptiveIconDrawable)?.monochrome else null
+        if (own != null) draw(own, e, g) else if (d is AdaptiveIconDrawable) {
+            d.foreground?.let { draw(it, e, g) }
+            val p = IntArray(s * s); m.getPixels(p, 0, s, 0, 0, s, s)
+            if (p.count { Color.alpha(it) > 200 } > p.size * 9 / 10) { m.eraseColor(0); d.background?.let { draw(it, e, g) }; d.foreground?.let { draw(it, e, g) } }
+        } else draw(d, 0, g)
+        val p = IntArray(s * s); m.getPixels(p, 0, s, 0, 0, s, s)
+        val a2 = if (own != null) IntArray(p.size) { Color.alpha(p[it]) } else Sign.of(p, s) ?: return null
+        val b = Sign.bounds(a2, s) ?: return null
+        for (i in p.indices) p[i] = (a2[i] shl 24) or 0xFFFFFF
+        m.setPixels(p, 0, s, 0, 0, s, s)
+        return Bitmap.createBitmap(m, b[0], b[1], b[2] - b[0] + 1, b[3] - b[1] + 1)
     }
 
     private fun icon(a: App): Drawable = try { pm.getActivityIcon(a.activity) } catch (_: Exception) { pm.defaultActivityIcon }

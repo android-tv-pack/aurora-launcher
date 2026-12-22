@@ -78,7 +78,7 @@ object Row {
 
     fun first(installed: List<String>): List<String> {
         val a = known.filter { it in installed }
-        return (a + installed.filter { it !in a && !it.startsWith("com.android.") }).take(6)
+        return (a + installed.filter { it !in a && !it.startsWith("com.android.") }).take(MOST)
     }
 
     fun move(l: List<String>, id: String, by: Int): List<String> {

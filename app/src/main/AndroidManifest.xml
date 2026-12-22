@@ -26,6 +26,15 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- the Home button: TVs keep it for their own home screen, so this has to be allowed by the user -->
+        <service
+            android:name=".HomeKey"
+            android:exported="true"
+            android:label="Aurora: Home button"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/home_key" />
+        </service>
         <!-- sees what plays (cover, title, buttons) once the user allows it; notifications themselves are not read -->
         <service
             android:name=".PlayingListener"

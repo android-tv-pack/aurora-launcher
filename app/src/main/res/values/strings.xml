@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_key_about">Opens Aurora when you press Home. Hold Home for the TV\'s own home screen. It sees the Home key and the name of the screen that opens. It cannot read what is on the screen, and it stores and sends nothing.</string>
+</resources>

@@ -13,6 +13,9 @@ class Prefs(private val c: Context) {
         get() = p.getString("hidden", "")!!.split("\n").filter { it.isNotEmpty() }.toSet()
         set(v) = p.edit().putString("hidden", v.joinToString("\n")).apply()
     var middleClock: Boolean get() = p.getBoolean("middleClock", false); set(v) = p.edit().putBoolean("middleClock", v).apply()
+    /** app icons in one colour, drawn from the app's own icon */
+    var mono: Boolean get() = p.getBoolean("mono", false); set(v) = p.edit().putBoolean("mono", v).apply()
+    var moving: Boolean get() = p.getBoolean("moving", true); set(v) = p.edit().putBoolean("moving", v).apply()
     var weather: Boolean get() = p.getBoolean("weather", true); set(v) = p.edit().putBoolean("weather", v).apply()
     /** 0 = by the calendar and the weather, 1 = always, 2 = never */
     var winter: Int get() = p.getInt("winter", 0); set(v) = p.edit().putInt("winter", v).apply()

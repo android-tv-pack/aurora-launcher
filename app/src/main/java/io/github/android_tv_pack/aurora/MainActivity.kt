@@ -71,11 +71,12 @@ class MainActivity : Activity() {
     private val reload = Runnable { apps.load { fillRow(); fillPage() } }
     private val ticks = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { weather.refresh(); tick() } }
 
+    override fun onResume() { super.onResume(); panel?.again() }
     override fun onStart() {
         super.onStart(); registerReceiver(ticks, IntentFilter().apply { addAction(Intent.ACTION_TIME_TICK); addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED) })
-        playing.start(); song(); weather.refresh(); tick(); air.running = !pageOpen
+        playing.start(); song(); weather.refresh(); tick(); air.running = !pageOpen; scene.alive = prefs.moving
     }
-    override fun onStop() { super.onStop(); unregisterReceiver(ticks); playing.stop(); air.running = false; main.removeCallbacks(progress) }
+    override fun onStop() { super.onStop(); unregisterReceiver(ticks); playing.stop(); air.running = false; scene.alive = false; main.removeCallbacks(progress) }
     override fun onDestroy() { super.onDestroy(); unregisterReceiver(packages); main.removeCallbacksAndMessages(null) }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); test(i); closeAll() }
 
@@ -116,7 +117,7 @@ class MainActivity : Activity() {
     private fun fillRow(focus: Int = -1) {
         val had = row.hasFocus(); val i = if (focus >= 0) focus else (0 until row.childCount).firstOrNull { row.getChildAt(it).hasFocus() } ?: 0
         row.removeAllViews()
-        for (id in rowIds()) { val a = apps.all.first { it.id == id }; val v = spot(a.name) { apps.open(a) }; v.tag = id; apps.picture(a, u(102), u(102), true) { v.image.setImageBitmap(it) }; v.setOnLongClickListener { swallow = true; menu(a, true); true }; add(v) }
+        for (id in rowIds()) { val a = apps.all.first { it.id == id }; val v = spot(a.name) { apps.open(a) }; v.tag = id; v.show(a); v.setOnLongClickListener { swallow = true; menu(a, true); true }; add(v) }
         add(spot("All apps") { openPage() }.apply { tag = "all"; image.setImageResource(R.drawable.ic_all); image.background = disc(0xCC26364A.toInt()); val p = u(28); image.setPadding(p, p, p, p); plain = true })
         // names get all the room there is
         val n = (row.childCount + 1) / 2; val w = minOf(168, 1176 / n); val out = -(w - 118) / 2
@@ -134,13 +135,19 @@ class MainActivity : Activity() {
             addView(ring, at(0, 7, 118, 118, Gravity.TOP or Gravity.CENTER_HORIZONTAL)); addView(image, at(0, 15, 102, 102, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
             label.text = name; label.gravity = Gravity.CENTER_HORIZONTAL; addView(label, at(0, 140, -1, 30))
         }
+        fun show(a: App) {
+            if (!prefs.mono) { apps.picture(a, u(102), u(102), true) { image.setImageBitmap(it) }; return }
+            plain = true; colours(isFocused); apps.sign(a, u(102), u(102), .46f) { if (it != null) image.setImageBitmap(it) else apps.picture(a, u(102), u(102), true) { b -> plain = false; image.colorFilter = grey; image.setImageBitmap(b) } }
+        }
+        private fun colours(on: Boolean) { image.background = disc(if (on) Color.WHITE else 0xCC26364A.toInt()); image.setColorFilter(if (on) 0xFF0E1722.toInt() else Color.WHITE) }
         override fun onFocusChanged(on: Boolean, d: Int, r: Rect?) {
             super.onFocusChanged(on, d, r); val k = if (on) 1.15f else 1f
             for (v in listOf(ring, image)) v.animate().scaleX(k).scaleY(k).translationY(if (on) -u(5).toFloat() else 0f).setDuration(150).start()
             ring.animate().alpha(if (on) 1f else 0f).setDuration(120).start(); label.fontVariationSettings = "'wght' ${if (on) 700 else 500}"
-            if (plain) { image.background = disc(if (on) Color.WHITE else 0xCC26364A.toInt()); image.setColorFilter(if (on) 0xFF0E1722.toInt() else Color.WHITE) }
+            if (plain) colours(on)
         }
     }
+    private val grey = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
     private fun spot(name: String, open: () -> Unit) = Spot(name).apply { setOnClickListener { if (moving == null) open() } }
 
     private fun moveBy(d: Int) {
@@ -199,7 +206,9 @@ class MainActivity : Activity() {
         init {
             tag = a.id; clipChildren = false; clipToPadding = false; isFocusable = true; isClickable = true; defaultFocusHighlightEnabled = false; contentDescription = a.name
             addView(image, at(0, 0, w, h)); addView(ring, FrameLayout.LayoutParams(u(w + 14), u(h + 14)).apply { topMargin = -u(7); marginStart = -u(7) }); addView(label, at(2, h + 12, w - 4, 26))
-            apps.picture(a, u(w), u(h), false, u(14).toFloat()) { image.setImageBitmap(it) }; setOnClickListener { apps.open(a) }; setOnLongClickListener { swallow = true; menu(a, false); true }
+            fun coloured(f: ColorFilter?) = apps.picture(a, u(w), u(h), false, u(14).toFloat()) { image.background = null; image.colorFilter = f; image.setImageBitmap(it) }
+            if (prefs.mono) { image.background = box(0xE626364A.toInt()); apps.sign(a, u(w), u(h), .44f) { if (it != null) image.setImageBitmap(it) else coloured(grey) } } else coloured(null)
+            setOnClickListener { apps.open(a) }; setOnLongClickListener { swallow = true; menu(a, false); true }
         }
         override fun onFocusChanged(on: Boolean, d: Int, r: Rect?) {
             super.onFocusChanged(on, d, r); ring.visibility = if (on) View.VISIBLE else View.INVISIBLE; label.setTextColor(if (on) Color.WHITE else DIM) // (another weight would lay the whole page out again)
@@ -294,6 +303,10 @@ class MainActivity : Activity() {
     private fun settings() = openPanel("Aurora settings") { buildList {
         fun set(f: () -> Unit) { f(); placeClock(); tick(); weather.refresh(); panel?.again() }
         add(Item("Clock", if (prefs.middleClock) "In the centre" else "Large, at the left") { set { prefs.middleClock = !prefs.middleClock } })
+        add(Item("App icons", if (prefs.mono) "Black and white" else "In colour") { prefs.mono = !prefs.mono; fillRow(); fillPage(); panel?.again() })
+        add(Item("Background", if (prefs.moving) "Moving: water, mist, stars" else "Still") { prefs.moving = !prefs.moving; scene.alive = prefs.moving; panel?.again() })
+        add(Item("Home button", if (HomeKey.allowed(this@MainActivity)) "Opens Aurora. Hold it for the TV's own home screen" else "Opens the TV's own home screen. To change it, allow \"Aurora: Home button\" under Accessibility") {
+            if (!apps.start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) openPanel("Home button") { listOf(Item("This TV has no page for it", "It can be allowed from a computer, with adb: settings put secure enabled_accessibility_services $packageName/$packageName.HomeKey") { closePanel() }) } })
         add(Item("Weather", if (prefs.weather) "On: beside the date and in the picture" else "Off") { set { prefs.weather = !prefs.weather } })
         if (prefs.weather) add(Item("Temperature", if (prefs.fahrenheit) "Fahrenheit" else "Celsius") { set { prefs.fahrenheit = !prefs.fahrenheit } })
         add(Item("City", prefs.place.let { if (it.own) it.name else "${it.name} (from the time zone)" }) { city() })
@@ -335,5 +348,5 @@ class MainActivity : Activity() {
         }
         return super.dispatchKeyEvent(e)
     }
-    @Deprecated("") override fun onBackPressed() { if (panel != null) closePanel() else if (pageOpen) closePage() else moveTaskToBack(true) }
+    @Deprecated("") override fun onBackPressed() { if (panel != null) closePanel() else if (pageOpen) closePage() else if (!HomeKey.allowed(this)) moveTaskToBack(true) }
 }
