@@ -51,6 +51,8 @@ class Apps(private val c: Context) {
 
     fun open(a: App) = start(Intent(Intent.ACTION_MAIN).addCategory(if (pm.getLeanbackLaunchIntentForPackage(a.id) != null) Intent.CATEGORY_LEANBACK_LAUNCHER else Intent.CATEGORY_LAUNCHER).setComponent(a.activity).addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
     fun open(i: Input) = start(Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(i.id)))
+    /** a page of the TV's settings: without clearing, Android brings back whatever page was left open there */
+    fun page(i: Intent) = start(i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))
     fun start(i: Intent): Boolean = try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Exception) { false }
 
     /** [round]: the icon as a disc; else the TV banner filling w x h, or the icon in the middle of its own colour */

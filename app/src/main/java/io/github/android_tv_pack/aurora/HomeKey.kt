@@ -56,6 +56,14 @@ class HomeKey : AccessibilityService() {
     private fun go(i: Intent) { try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { Log.w("Aurora", "home: ${e.javaClass.simpleName}") } }
 
     companion object {
+        /**
+         * Android 13 and later keep this switch off for apps that were installed by opening a file. On a TV it then looks
+         * as if it could be turned on, and stays off. Apps installed by a store, another app or adb are not affected.
+         */
+        fun blocked(c: Context): Boolean = android.os.Build.VERSION.SDK_INT >= 33 && !allowed(c) && try {
+            c.packageManager.getInstallSourceInfo(c.packageName).packageSource.let { it == android.content.pm.PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE || it == android.content.pm.PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE }
+        } catch (_: Exception) { false }
+
         fun allowed(c: Context): Boolean {
             val me = ComponentName(c, HomeKey::class.java)
             return Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty().split(':').any { ComponentName.unflattenFromString(it) == me }

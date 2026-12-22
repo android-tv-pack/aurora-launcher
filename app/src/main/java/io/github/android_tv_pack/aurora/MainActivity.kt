@@ -353,7 +353,7 @@ class MainActivity : Activity() {
             list.removeAllViews()
             for (x in items()) list.addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setPadding(u(18), u(13), u(18), u(13)); minimumHeight = u(58); isFocusable = true; defaultFocusHighlightEnabled = false
-                val n = text(22, 500).apply { text = x.name; isSingleLine = false; maxLines = 4 }; val v = x.value?.let { s -> text(18, 400, 0xFFA9B7C6.toInt()).apply { text = s; isSingleLine = false; maxLines = 4 } }; addView(n, -1, -2); v?.let { addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = u(4) }) }
+                val n = text(22, 500).apply { text = x.name; isSingleLine = false; maxLines = 4 }; val v = x.value?.let { s -> text(18, 400, 0xFFA9B7C6.toInt()).apply { text = s; isSingleLine = false; maxLines = 8 } }; addView(n, -1, -2); v?.let { addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = u(4) }) }
                 setOnFocusChangeListener { _, on -> background = if (on) box(Color.WHITE, 12) else null; n.setTextColor(if (on) 0xFF0E1722.toInt() else Color.WHITE); v?.setTextColor(if (on) 0xFF43505E.toInt() else 0xFFA9B7C6.toInt()) }
                 setOnClickListener { x.act?.invoke() }
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = u(4) })
@@ -388,7 +388,7 @@ class MainActivity : Activity() {
         } else if (r.size < Row.MOST) add(Item("Add to the home row") { prefs.row = r + a.id; closePanel(); fillRow() })
         else add(Item("Add to the home row", "The row is full (${Row.MOST} apps). Remove one first.", null))
         add(Item("Hide", "Bring it back in Aurora settings > Hidden apps") { prefs.hidden += a.id; if (a.id in r) prefs.row = r - a.id; closePanel(); fillRow(if (inRow) 0 else -1); fillPage(); if (pageOpen) tile(null)?.requestFocus() })
-        add(Item("App info") { closePanel(); apps.start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.id}"))) })
+        add(Item("App info") { closePanel(); apps.page(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.id}"))) })
         if (!a.system) add(Item("Uninstall", "Android asks before it removes the app") { closePanel(); apps.start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${a.id}"))) })
     } }
 
@@ -400,17 +400,28 @@ class MainActivity : Activity() {
         if (!prefs.index) add(Item("Clock", if (prefs.middleClock) "In the centre" else "Large, at the left") { set { prefs.middleClock = !prefs.middleClock } })
         add(Item("App icons", if (prefs.mono) "Black and white" else "In colour") { prefs.mono = !prefs.mono; fillRow(); fillPage(); panel?.again() })
         if (!prefs.index) add(Item("Background", if (prefs.moving) "Moving: water, mist, stars" else "Still") { prefs.moving = !prefs.moving; style(); panel?.again() })
-        add(Item("Home button", if (HomeKey.allowed(this@MainActivity)) "Opens Aurora. Hold it for the TV's own home screen" else "Opens the TV's own home screen. To change it, allow \"Aurora: Home button\" under Accessibility") {
-            if (!apps.start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) openPanel("Home button") { listOf(Item("This TV has no page for it", "It can be allowed from a computer, with adb: settings put secure enabled_accessibility_services $packageName/$packageName.HomeKey") { closePanel() }) } })
+        add(Item("Home button", if (HomeKey.allowed(this@MainActivity)) "Opens Aurora. Hold it for the TV's own home screen" else "Opens the TV's own home screen. OK shows how to change it") { homeButton() })
         add(Item("Weather", if (prefs.weather) if (prefs.index) "On" else "On: beside the date and in the picture" else "Off") { set { prefs.weather = !prefs.weather } })
         if (prefs.weather) add(Item("Temperature", if (prefs.fahrenheit) "Fahrenheit" else "Celsius") { set { prefs.fahrenheit = !prefs.fahrenheit } })
         add(Item("City", prefs.place.let { if (it.own) it.name else "${it.name} (from the time zone)" }) { city() })
         if (!prefs.index) add(Item("Winter pictures", when (prefs.winter) { 1 -> "Always"; 2 -> "Never"; else -> "In winter, and when snow lies" }) { set { prefs.winter = (prefs.winter + 1) % 3 } })
         add(Item("Now playing", if (playing.allowed) "Allowed: cover and buttons show in All apps" else "Off: allow \"Aurora: now playing\" in the TV's settings") {
-            if (!apps.start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) openPanel("Now playing") { listOf(Item("This TV has no page for it", "It can be allowed from a computer, with adb: cmd notification allow_listener $packageName/$packageName.PlayingListener") { closePanel() }) } })
+            if (!apps.page(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) openPanel("Now playing") { listOf(Item("This TV has no page for it", "It can be allowed from a computer, with adb: cmd notification allow_listener $packageName/$packageName.PlayingListener") { closePanel() }) } })
         if (prefs.hidden.any { h -> apps.all.any { it.id == h } }) add(Item("Hidden apps", "${prefs.hidden.count { h -> apps.all.any { it.id == h } }}") { openPanel("Hidden apps: OK shows one again") { apps.all.filter { it.id in prefs.hidden }.map { a -> Item(a.name) { prefs.hidden -= a.id; fillPage(); if (apps.all.any { it.id in prefs.hidden }) panel?.again() else closePanel() } }.ifEmpty { listOf(Item("None") { closePanel() }) } } })
-        add(Item("TV settings") { apps.start(Intent(Settings.ACTION_SETTINGS)) })
+        add(Item("TV settings") { apps.page(Intent(Settings.ACTION_SETTINGS)) })
         add(Item("About", "Aurora ${BuildConfig.VERSION_NAME}. Weather data by Open-Meteo.com. Typeface: Onest (OFL).", null))
+    } }
+
+    /** the switch is in the TV's settings, near the end of a long page: say where before going there */
+    private fun homeButton() = openPanel("Home button") { buildList {
+        val on = HomeKey.allowed(this@MainActivity); val cmd = "settings put secure enabled_accessibility_services $packageName/$packageName.HomeKey"
+        val there = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS); val page = there.resolveActivity(packageManager).let { it != null && !it.packageName.endsWith("frameworkpackagestubs") } // (some TVs only have an empty page)
+        if (on) add(Item("It is on", "Home opens Aurora. Hold Home for the TV's own home screen.") { closePanel() })
+        if (page && HomeKey.blocked(this@MainActivity)) add(Item("First, once, from a computer", "Android keeps this switch off for apps installed from a file. This allows it:\nadb shell appops set $packageName ACCESS_RESTRICTED_SETTINGS allow", null))
+        if (page) {
+            add(Item(if (on) "Turn it off" else "Open Accessibility", if (on) "Accessibility > Aurora: Home button" else "1. Go down to \"Aurora: Home button\", near the end\n2. Turn it on and choose OK\n3. Press Home") { apps.page(there) })
+            if (!on) add(Item("About the warning", "Android shows the same warning for every app that uses this switch. Aurora sees the Home key and which screen opens. It cannot read the screen, and it keeps and sends nothing.", null))
+        } else if (!on) add(Item("This TV has no page for it", "It can be turned on from a computer, with adb shell: $cmd", null))
     } }
 
     private fun city() {
