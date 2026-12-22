@@ -27,7 +27,11 @@ class HomeKey : AccessibilityService() {
 
     override fun onServiceConnected() {
         own = packageManager.resolveActivity(home(), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.let { ComponentName(it.packageName, it.name) }?.takeIf { it.packageName != packageName }
-        if (SystemClock.elapsedRealtime() < 180_000) aurora()   // the TV has just been started
+        val p = Prefs(this); val asked = p.updating
+        // Android can connect this service again at any time: only a finished update counts, and a start of the TV counts once
+        val updated = asked > 0 && try { packageManager.getPackageInfo(packageName, 0).lastUpdateTime >= asked } catch (_: Exception) { false }; if (updated) p.updating = 0
+        val boot = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, 0); val started = SystemClock.elapsedRealtime() < 180_000 && boot != p.boot; if (started) p.boot = boot
+        if (!MainActivity.shown && (updated || started)) aurora()   // after an update, and when the TV has just been started
     }
 
     override fun onKeyEvent(e: KeyEvent): Boolean {

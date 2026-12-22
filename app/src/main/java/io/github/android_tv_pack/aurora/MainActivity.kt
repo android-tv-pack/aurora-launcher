@@ -35,6 +35,7 @@ import java.util.TimeZone
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
+    companion object { /** on the screen now */ var shown = false; private set }
     private lateinit var prefs: Prefs; private lateinit var apps: Apps; private lateinit var weather: Weather; private lateinit var playing: Playing
     private lateinit var root: FrameLayout; private lateinit var scene: SceneView; private lateinit var air: WeatherView
     private lateinit var home: FrameLayout; private lateinit var clock: TextView; private lateinit var date: TextView; private lateinit var row: LinearLayout; private lateinit var hint: TextView
@@ -65,24 +66,25 @@ class MainActivity : Activity() {
         root.addView(scene, -1, -1); root.addView(air, -1, -1); buildHome(); buildIndex(); buildPage(); style(); setContentView(root); window.setBackgroundDrawable(null)
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         registerReceiver(packages, IntentFilter().apply { addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED); addAction(Intent.ACTION_PACKAGE_CHANGED); addDataScheme("package") })
+        prefs.updating = 0; Update.changed = { updated() }; if (Update.progress < 0) Update.drop(this)
         test(intent); apps.load { fillRow(0); fillPage() }
     }
 
     private val packages = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { i.data?.schemeSpecificPart?.let { apps.forget(it) }; main.removeCallbacks(reload); main.postDelayed(reload, 700) } }
     private val reload = Runnable { apps.load { fillRow(); fillPage() } }
-    private val ticks = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { weather.refresh(); tick() } }
+    private val ticks = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { weather.refresh(); tick(); Update.check(prefs) } }
 
     override fun onResume() { super.onResume(); panel?.again() }
     override fun onStart() {
-        super.onStart(); registerReceiver(ticks, IntentFilter().apply { addAction(Intent.ACTION_TIME_TICK); addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED) })
-        playing.start(); song(); weather.refresh(); tick(); style()
+        super.onStart(); shown = true; registerReceiver(ticks, IntentFilter().apply { addAction(Intent.ACTION_TIME_TICK); addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED) })
+        playing.start(); song(); Update.check(prefs); weather.refresh(); tick(); style()
     }
-    override fun onStop() { super.onStop(); unregisterReceiver(ticks); playing.stop(); air.running = false; scene.alive = false; main.removeCallbacks(progress) }
-    override fun onDestroy() { super.onDestroy(); unregisterReceiver(packages); main.removeCallbacksAndMessages(null) }
+    override fun onStop() { super.onStop(); shown = false; unregisterReceiver(ticks); playing.stop(); air.running = false; scene.alive = false; main.removeCallbacks(progress) }
+    override fun onDestroy() { super.onDestroy(); Update.changed = null; unregisterReceiver(packages); main.removeCallbacksAndMessages(null) }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); test(i); closeAll() }
 
     /** a build for tests can be shown any time and weather: --ei minute 780 --es air SNOW */
-    private fun test(i: Intent) { if (BuildConfig.DEBUG) { testMinute = i.getIntExtra("minute", -1); testAir = i.getStringExtra("air")?.let { Air.valueOf(it) }; tick() } }
+    private fun test(i: Intent) { if (BuildConfig.DEBUG) { i.getStringExtra("updates")?.let { Update.source = it; Update.check(prefs, true) }; testMinute = i.getIntExtra("minute", -1); testAir = i.getStringExtra("air")?.let { Air.valueOf(it) }; tick() } }
 
     // ---- time, light and weather
 
@@ -353,7 +355,7 @@ class MainActivity : Activity() {
             list.removeAllViews()
             for (x in items()) list.addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setPadding(u(18), u(13), u(18), u(13)); minimumHeight = u(58); isFocusable = true; defaultFocusHighlightEnabled = false
-                val n = text(22, 500).apply { text = x.name; isSingleLine = false; maxLines = 4 }; val v = x.value?.let { s -> text(18, 400, 0xFFA9B7C6.toInt()).apply { text = s; isSingleLine = false; maxLines = 8 } }; addView(n, -1, -2); v?.let { addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = u(4) }) }
+                val n = text(22, 500).apply { text = x.name; isSingleLine = false; maxLines = 4 }; val v = x.value?.let { s -> text(18, 400, 0xFFA9B7C6.toInt()).apply { text = s; isSingleLine = false; maxLines = 14 } }; addView(n, -1, -2); v?.let { addView(it, LinearLayout.LayoutParams(-1, -2).apply { topMargin = u(4) }) }
                 setOnFocusChangeListener { _, on -> background = if (on) box(Color.WHITE, 12) else null; n.setTextColor(if (on) 0xFF0E1722.toInt() else Color.WHITE); v?.setTextColor(if (on) 0xFF43505E.toInt() else 0xFFA9B7C6.toInt()) }
                 setOnClickListener { x.act?.invoke() }
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = u(4) })
@@ -392,7 +394,27 @@ class MainActivity : Activity() {
         if (!a.system) add(Item("Uninstall", "Android asks before it removes the app") { closePanel(); apps.start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${a.id}"))) })
     } }
 
+    private val UPDATE = "Aurora update"
+    private fun updated() {
+        ((gear as ViewGroup).getChildAt(1) as TextView).text = if (Update.found != null) "Aurora settings: update" else "Aurora settings"
+        if (panel?.title == UPDATE || panel?.title == "Aurora settings") panel?.again()
+    }
+    private fun update() { if (Update.found == null) Update.check(prefs, true); openPanel(UPDATE) { buildList {
+        val r = Update.found; val c = this@MainActivity
+        when {
+            Update.progress in 0..99 -> add(Item(Update.words(), "You can go on using Aurora", null))
+            Update.progress >= 100 -> { add(Item("Show Android's question", Update.words()) { Update.ask(c) }); add(Item("Do not update now") { Update.drop(c) }) }
+            r != null -> {
+                add(Item("Update to ${r.name}", Update.note.ifEmpty { "When Android asks, go to Update and press OK." + if (Update.allowed(c)) "" else " The first time, it also asks you to allow Aurora to install apps: that is for its own updates only." }) { Update.install(c) })
+                if (r.news.isNotEmpty()) add(Item("What is new", r.news, null))
+            }
+            else -> add(Item("Look again", Update.words()) { Update.check(prefs, true) })
+        }
+        add(Item("This version", BuildConfig.VERSION_NAME.replace("-", " "), null))
+    } } }
+
     private fun settings() = openPanel("Aurora settings") { buildList {
+        if (Update.found != null) add(Item(UPDATE, Update.words()) { update() })
         fun set(f: () -> Unit) { f(); placeClock(); tick(); weather.refresh(); panel?.again() }
         add(Item("Home style", if (prefs.index) "Index: your apps by name" else "Glance: the lake, the clock and a row of apps") { prefs.index = !prefs.index; style(); fillRow(); panel?.again() })
         if (prefs.index) add(Item("Index colours", when (prefs.paper) { 1 -> "Always light"; 2 -> "Always dark"; else -> "Light by day, dark at night" }) { set { prefs.paper = (prefs.paper + 1) % 3 } })
@@ -409,6 +431,7 @@ class MainActivity : Activity() {
             if (!apps.page(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))) openPanel("Now playing") { listOf(Item("This TV has no page for it", "It can be allowed from a computer, with adb: cmd notification allow_listener $packageName/$packageName.PlayingListener") { closePanel() }) } })
         if (prefs.hidden.any { h -> apps.all.any { it.id == h } }) add(Item("Hidden apps", "${prefs.hidden.count { h -> apps.all.any { it.id == h } }}") { openPanel("Hidden apps: OK shows one again") { apps.all.filter { it.id in prefs.hidden }.map { a -> Item(a.name) { prefs.hidden -= a.id; fillPage(); if (apps.all.any { it.id in prefs.hidden }) panel?.again() else closePanel() } }.ifEmpty { listOf(Item("None") { closePanel() }) } } })
         add(Item("TV settings") { apps.page(Intent(Settings.ACTION_SETTINGS)) })
+        if (Update.found == null) add(Item(UPDATE, Update.words()) { update() })
         add(Item("About", "Aurora ${BuildConfig.VERSION_NAME}. Weather data by Open-Meteo.com. Typeface: Onest (OFL).", null))
     } }
 

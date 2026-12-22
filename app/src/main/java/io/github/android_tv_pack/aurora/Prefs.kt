@@ -32,6 +32,13 @@ class Prefs(private val c: Context) {
         get() = p.getBoolean("fahrenheit", Locale.getDefault().country == "US" && TimeZone.getDefault().id.let { it.startsWith("America/") || it.startsWith("US/") || it == "Pacific/Honolulu" })
         set(v) = p.edit().putBoolean("fahrenheit", v).apply()
 
+    var updateAsked: Long get() = p.getLong("updateAsked", 0); set(v) = p.edit().putLong("updateAsked", v).apply()
+    /** when Android was given an update: after it, Aurora opens again. Written at once, as the update ends this process. */
+    var updating: Long get() = p.getLong("updating", 0); set(v) { p.edit().putLong("updating", v).commit() }
+
+    /** the start of the TV (counted by Android) after which Aurora has opened by itself */
+    var boot: Int get() = p.getInt("boot", -1); set(v) = p.edit().putInt("boot", v).apply()
+
     class Place(val name: String, val lat: Double, val lon: Double, val own: Boolean)
     private var zone: Pair<String, Place>? = null
     /** the city the user chose; else the main city of the time zone, so that nothing has to be asked or looked up */
