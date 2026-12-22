@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Aurora" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/night</item>
+        <item name="android:colorAccent">#FFFFFF</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+    <color name="night">#0B1626</color>
+</resources>
